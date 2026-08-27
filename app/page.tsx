@@ -78,10 +78,10 @@ export default function Home() {
   ];
 
   return (
-    <div className="min-h-screen text-zinc-200 font-sans selection:bg-zinc-400 selection:text-white overflow-x-hidden">
+    <div className="min-h-screen bg-[#FDFBF7] text-[#3A3F44] font-sans selection:bg-[#E5D3B3] selection:text-[#3A3F44] overflow-x-hidden">
       
       {/* Hero Section */}
-      <header className="relative flex flex-col items-center justify-center min-h-[70vh] py-32 px-6 text-center border-b border-zinc-900 overflow-hidden">
+      <header className="relative flex flex-col items-center justify-center min-h-[70vh] py-32 px-6 text-center border-b border-[#E5D3B3] overflow-hidden">
         
         {/* Responsive Background Image */}
         <div className="absolute inset-0 z-0">
@@ -90,21 +90,21 @@ export default function Home() {
             alt="Michael and Neema"
             fill
             priority
-            className="object-cover grayscale opacity-70"
+            className="object-cover grayscale opacity-60"
           />
-          {/* Gradient Overlay to ensure text readability and blend into the background */}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-black/50 to-black"></div>
+          {/* Gradient Overlay to transition smoothly into the Ivory background */}
+          <div className="absolute inset-0 bg-gradient-to-b from-[#FDFBF7]/40 via-[#FDFBF7]/70 to-[#FDFBF7]"></div>
         </div>
 
         {/* Hero Content */}
         <div className="relative z-10 flex flex-col items-center justify-center w-full max-w-4xl">
-          <h2 className="text-sm uppercase tracking-[0.3em] text-zinc-400 mb-6 drop-shadow-md">
+          <h2 className="text-sm uppercase tracking-[0.3em] text-[#A8B39B] mb-6 font-semibold">
             A Love Story
           </h2>
-          <h1 className="text-5xl md:text-7xl lg:text-8xl font-serif text-white tracking-tight mb-8 drop-shadow-lg">
+          <h1 className="text-5xl md:text-7xl lg:text-8xl font-serif text-[#3A3F44] tracking-tight mb-8">
             Michael & Neema
           </h1>
-          <p className="max-w-xl text-lg md:text-xl text-zinc-300 italic font-serif drop-shadow-md">
+          <p className="max-w-xl text-lg md:text-xl text-[#3A3F44]/70 italic font-serif">
             From the moment we met to the promise of forever.
           </p>
         </div>
@@ -113,8 +113,8 @@ export default function Home() {
       {/* Timeline Section */}
       <main className="relative max-w-6xl mx-auto py-24 px-4 sm:px-6">
         
-        {/* The Central Line (Adjusts to left on mobile) */}
-        <div className="absolute top-24 bottom-24 left-8 md:left-1/2 w-[1px] bg-zinc-800 -translate-x-1/2"></div>
+        {/* The Central Line (Champagne Gold) */}
+        <div className="absolute top-24 bottom-24 left-8 md:left-1/2 w-[1px] bg-[#E5D3B3] -translate-x-1/2"></div>
 
         <div className="relative w-full">
           {timelineEvents.map((event, index) => {
@@ -129,14 +129,13 @@ export default function Home() {
                 }`}
               >
                 
-                {/* Timeline Dot (Adjusts to left on mobile, center on desktop) */}
-                <div className="absolute left-8 md:left-1/2 w-4 h-4 bg-black border-2 border-zinc-600 rounded-full -translate-x-1/2 z-10 ring-8 ring-black group-hover:border-white transition-colors duration-300"></div>
+                {/* Timeline Dot (Ivory center, Gold border, Sage Green on hover) */}
+                <div className="absolute left-8 md:left-1/2 w-4 h-4 bg-[#FDFBF7] border-2 border-[#E5D3B3] rounded-full -translate-x-1/2 z-10 ring-8 ring-[#FDFBF7] group-hover:border-[#A8B39B] transition-colors duration-500"></div>
 
                 {/* Invisible Spacer for desktop alternating layout */}
                 <div className="hidden md:block w-1/2"></div>
 
                 {/* Content Box */}
-                {/* Mobile: Padded from left line. Desktop: Padded away from center line */}
                 <div 
                   className={`w-full md:w-1/2 pl-16 md:pl-0 flex flex-col ${
                     isEven ? 'md:pr-16 md:items-end md:text-right' : 'md:pl-16 md:items-start md:text-left'
@@ -146,21 +145,21 @@ export default function Home() {
                     
                     {/* Text Area */}
                     <div className="space-y-2">
-                      <span className="text-xs font-bold uppercase tracking-widest text-zinc-500">
+                      <span className="text-xs font-bold uppercase tracking-widest text-[#A8B39B]">
                         {event.date}
                       </span>
-                      <h3 className="text-2xl font-serif text-white">
+                      <h3 className="text-2xl font-serif text-[#3A3F44]">
                         {event.title}
                       </h3>
-                      <p className="text-zinc-400 leading-relaxed text-sm sm:text-base">
+                      <p className="text-[#3A3F44]/80 leading-relaxed text-sm sm:text-base">
                         {event.description}
                       </p>
                     </div>
 
                     {/* Image Placeholder */}
                     {/* To add real images, replace the div below with the Next.js Image component commented out inside it */}
-                    <div className="w-full sm:w-[85%] aspect-[4/3] bg-zinc-900 border border-zinc-800 flex items-center justify-center rounded-sm text-center p-4 relative overflow-hidden group/img">
-                      <span className="text-xs text-zinc-600 uppercase tracking-wider relative z-10">
+                    <div className="w-full sm:w-[85%] aspect-[4/3] bg-white border border-[#E5D3B3] shadow-sm flex items-center justify-center rounded-2xl text-center p-4 relative overflow-hidden group/img transition-shadow hover:shadow-md">
+                      <span className="text-xs text-[#3A3F44]/40 uppercase tracking-wider relative z-10 font-medium">
                         {event.imagePlaceholder}
                       </span>
                       
@@ -170,7 +169,7 @@ export default function Home() {
                           src="/your-image-path.jpg" 
                           alt={event.title}
                           fill
-                          className="object-cover grayscale group-hover/img:grayscale-0 transition-all duration-700"
+                          className="object-cover grayscale opacity-90 group-hover/img:grayscale-0 group-hover/img:opacity-100 transition-all duration-700"
                         /> 
                       */}
                     </div>
@@ -185,7 +184,7 @@ export default function Home() {
       </main>
 
       {/* Footer */}
-      <footer className="py-12 text-center border-t border-zinc-900 text-zinc-600 text-sm tracking-widest uppercase">
+      <footer className="py-12 text-center border-t border-[#E5D3B3] text-[#3A3F44]/60 text-sm tracking-widest uppercase font-medium">
         <p>To Be Continued...</p>
       </footer>
     </div>

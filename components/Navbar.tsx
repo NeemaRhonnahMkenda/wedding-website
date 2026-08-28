@@ -12,6 +12,7 @@ export default function Navbar() {
   // Adjust these paths to match your actual file structure
   const navLinks = [
     { name: "Our Story", href: "/" },
+    { name: "Planning & Budget", href: "/admin/planning" },
     { name: "Guest List", href: "/admin/guests" },
     { name: "Song Approvals", href: "/admin/songs" },
     { name: "Request a Song", href: "/playlist" },

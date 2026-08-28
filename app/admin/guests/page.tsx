@@ -16,6 +16,16 @@ const INITIAL_FORM_STATE = {
   phone: "",
   email: "",
   notes: "",
+  // New Management Fields
+  invitation_sent: false,
+  invitation_date: "",
+  rsvp_status: "Pending",
+  plus_one: false,
+  plus_one_name: "",
+  meal_choice: "",
+  dietary_requirements: "",
+  table_number: "",
+  seat_number: "",
 };
 
 export default function GuestsPage() {
@@ -23,14 +33,19 @@ export default function GuestsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
 
-  // Modal State
+  // Modal & Toast State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState<any>(INITIAL_FORM_STATE);
   const [isSaving, setIsSaving] = useState(false);
+  const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
+
+  const showToast = (message: string, type: "success" | "error") => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 4000);
+  };
 
   async function loadGuests() {
     setLoading(true);
-
     const { data, error } = await supabase
       .from("guest_list")
       .select("*")
@@ -38,7 +53,7 @@ export default function GuestsPage() {
 
     if (error) {
       console.error(error);
-      alert("Failed to load guests.");
+      showToast("Failed to load guests.", "error");
     } else {
       setGuests(data || []);
     }
@@ -50,11 +65,7 @@ export default function GuestsPage() {
 
     const channel = supabase
       .channel("guest-list")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "guest_list" },
-        () => loadGuests()
-      )
+      .on("postgres_changes", { event: "*", schema: "public", table: "guest_list" }, () => loadGuests())
       .subscribe();
 
     return () => {
@@ -70,40 +81,49 @@ export default function GuestsPage() {
         guest.last_name?.toLowerCase().includes(query) ||
         guest.side?.toLowerCase().includes(query) ||
         guest.category?.toLowerCase().includes(query) ||
-        guest.priority_tier?.toLowerCase().includes(query)
+        guest.priority_tier?.toLowerCase().includes(query) ||
+        guest.rsvp_status?.toLowerCase().includes(query)
       );
     });
   }, [guests, search]);
 
-  // Form Handlers
+  const stats = useMemo(() => {
+    const total = filteredGuests.length;
+    const attending = filteredGuests.filter(g => g.rsvp_status === "Attending").length;
+    const plusOnes = filteredGuests.filter(g => g.plus_one && g.rsvp_status === "Attending").length;
+    return { total, attending, plusOnes, totalHeadcount: attending + plusOnes };
+  }, [filteredGuests]);
+
   const handleOpenAdd = () => {
     setFormData(INITIAL_FORM_STATE);
     setIsModalOpen(true);
   };
 
   const handleOpenEdit = (guest: any) => {
-    setFormData(guest);
+    setFormData({ ...INITIAL_FORM_STATE, ...guest });
     setIsModalOpen(true);
   };
 
   const handleDelete = async (id: number) => {
-    if (!window.confirm("Are you sure you want to delete this guest? This cannot be undone.")) {
-      return;
-    }
-
+    if (!window.confirm("Are you sure you want to delete this guest? This cannot be undone.")) return;
     const { error } = await supabase.from("guest_list").delete().eq("id", id);
     
     if (error) {
       console.error(error);
-      alert("Error deleting guest: " + error.message);
+      showToast("Error deleting guest.", "error");
     } else {
+      showToast("Guest deleted successfully.", "success");
       loadGuests(); 
     }
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
-    const { name, value } = e.target;
-    if (["relationship_closeness", "family_importance", "relationship_longevity", "life_impact"].includes(name)) {
+    const target = e.target as HTMLInputElement;
+    const { name, value, type, checked } = target;
+
+    if (type === "checkbox") {
+      setFormData((prev: any) => ({ ...prev, [name]: checked }));
+    } else if (["relationship_closeness", "family_importance", "relationship_longevity", "life_impact"].includes(name)) {
       setFormData((prev: any) => ({ ...prev, [name]: Number(value) || 0 }));
     } else {
       setFormData((prev: any) => ({ ...prev, [name]: value }));
@@ -124,7 +144,10 @@ export default function GuestsPage() {
     if (score >= 16) tier = "Tier 1";
     else if (score >= 12) tier = "Tier 2";
 
-    const { id, ...dataToSave } = formData;
+    const { id, created_at, updated_at, ...dataToSave } = formData;
+    
+    // Clean up empty strings for date fields to avoid Postgres errors
+    if (!dataToSave.invitation_date) dataToSave.invitation_date = null;
 
     const payload = {
       ...dataToSave,
@@ -146,8 +169,9 @@ export default function GuestsPage() {
 
     if (error) {
       console.error(error);
-      alert("Error saving guest: " + error.message);
+      showToast(`Error saving guest: ${error.message}`, "error");
     } else {
+      showToast("Guest saved successfully!", "success");
       setIsModalOpen(false);
       loadGuests();
     }
@@ -161,7 +185,31 @@ export default function GuestsPage() {
         .font-display { font-family: "Playfair Display", serif; }
         .font-script { font-family: "Parisienne", cursive; }
         .font-body { font-family: "Inter", sans-serif; }
+
+        @keyframes slideInRight {
+          from { transform: translateX(100%); opacity: 0; }
+          to { transform: translateX(0); opacity: 1; }
+        }
+        .toast-enter { animation: slideInRight 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
       `}</style>
+
+      {/* Toast Notification Container */}
+      {toast && (
+        <div className="fixed top-24 right-6 z-50 toast-enter">
+          <div className={`flex items-center gap-3 px-5 py-3.5 rounded-xl shadow-lg border ${
+            toast.type === "success" 
+              ? "bg-[#FDFBF7] border-[#A8B39B]/50 text-[#3A3F44]" 
+              : "bg-[#FDFBF7] border-[#B5657A]/50 text-[#3A3F44]"
+          }`}>
+            {toast.type === "success" ? (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A8B39B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+            ) : (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#B5657A" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+            )}
+            <span className="font-medium text-sm font-body">{toast.message}</span>
+          </div>
+        </div>
+      )}
 
       <div className="w-full mx-auto font-body">
         
@@ -172,7 +220,7 @@ export default function GuestsPage() {
           </p>
 
           <h1 className="font-display text-4xl md:text-5xl font-semibold text-[#3A3F44] tracking-tight">
-            Our Wedding Guest List
+            Guest Management
           </h1>
 
           <div className="flex items-center justify-center gap-3 mt-5">
@@ -180,50 +228,45 @@ export default function GuestsPage() {
             <Laurel />
             <span className="h-px w-20 bg-gradient-to-l from-transparent to-[#E5D3B3]" />
           </div>
-
-          <p className="text-[#3A3F44]/60 mt-4">
-            Every guest, every detail, kept in one place.
-          </p>
         </div>
 
-        {/* Action Bar */}
-        <div className="bg-white rounded-xl shadow-sm border border-[#E5D3B3]/60 p-4 md:p-6 mb-6">
-          <div className="flex flex-col md:flex-row gap-4 justify-between items-stretch md:items-center">
+        {/* Action Bar & Stats */}
+        <div className="bg-white rounded-2xl shadow-sm border border-[#E5D3B3]/60 p-5 md:p-6 mb-6">
+          <div className="flex flex-col lg:flex-row gap-6 justify-between items-center">
             
             {/* Search Input */}
-            <div className="relative w-full md:max-w-lg flex-1">
-              <svg
-                className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#A8B39B]"
-                fill="none" viewBox="0 0 24 24" stroke="currentColor"
-              >
+            <div className="relative w-full lg:max-w-md">
+              <svg className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#A8B39B]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 10a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
               <input
                 type="text"
-                placeholder="Search by name, side, tier..."
+                placeholder="Search guests, sides, status..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="bg-[#FDFBF7] border border-[#E5D3B3] text-[#3A3F44] placeholder-[#3A3F44]/40 rounded-full pl-11 pr-4 py-2.5 w-full focus:outline-none focus:ring-2 focus:ring-[#E5D3B3] focus:border-[#E5D3B3] transition"
+                className="bg-[#FDFBF7] border border-[#E5D3B3] text-[#3A3F44] placeholder-[#3A3F44]/40 rounded-full pl-11 pr-4 py-2.5 w-full focus:outline-none focus:ring-2 focus:ring-[#E5D3B3] transition"
               />
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="bg-[#FDFBF7] text-[#3A3F44] border border-[#E5D3B3] rounded-full px-5 py-2.5 font-medium text-center whitespace-nowrap text-sm">
-                {filteredGuests.length} Guests
-              </div>
-              <button
-                onClick={handleOpenAdd}
-                className="bg-[#3A3F44] hover:bg-[#2A2E33] text-[#FDFBF7] border border-[#E5D3B3] rounded-full px-6 py-2.5 font-semibold transition shadow-sm"
-              >
-                + Add Guest
-              </button>
+            {/* Quick Stats */}
+            <div className="flex items-center gap-4 text-sm bg-[#FDFBF7] border border-[#E5D3B3] rounded-full px-5 py-2.5 w-full lg:w-auto justify-center">
+              <div className="font-medium">Total: <span className="font-bold text-[#A8B39B]">{stats.total}</span></div>
+              <div className="w-px h-4 bg-[#E5D3B3]"></div>
+              <div className="font-medium">Attending: <span className="font-bold text-[#A8B39B]">{stats.totalHeadcount}</span> <span className="text-[10px] text-[#3A3F44]/50">(inc. plus ones)</span></div>
             </div>
+
+            <button
+              onClick={handleOpenAdd}
+              className="w-full lg:w-auto bg-[#3A3F44] hover:bg-[#2A2E33] text-[#FDFBF7] border border-[#E5D3B3] rounded-full px-8 py-2.5 font-semibold transition shadow-sm whitespace-nowrap"
+            >
+              + Add Guest
+            </button>
           </div>
         </div>
 
         {loading && (
           <div className="text-center py-20">
-            <p className="font-display text-xl text-[#C9B6E4]">Gathering your guests...</p>
+            <p className="font-display text-xl text-[#C9B6E4] animate-pulse">Gathering your guests...</p>
           </div>
         )}
 
@@ -236,22 +279,20 @@ export default function GuestsPage() {
           </div>
         )}
 
-        {/* Desktop Table */}
-        <div className="hidden xl:block overflow-x-auto w-full rounded-xl shadow-sm border border-[#E5D3B3]/60 bg-white">
+        {/* Desktop Table - Optimized for Planning */}
+        <div className="hidden xl:block overflow-x-auto w-full rounded-2xl shadow-sm border border-[#E5D3B3]/60 bg-white">
           <table className="w-full text-xs">
             <thead className="bg-[#FDFBF7] text-[#3A3F44] border-b border-[#E5D3B3]">
               <tr>
-                <th className="text-left py-3 px-4 font-display font-medium tracking-wide whitespace-nowrap">Name</th>
-                <th className="text-left py-3 px-3 font-display font-medium tracking-wide whitespace-nowrap">Side</th>
-                <th className="text-left py-3 px-3 font-display font-medium tracking-wide whitespace-nowrap">Category</th>
-                <th className="text-center py-3 px-2 font-display font-medium tracking-wide whitespace-nowrap">Closeness</th>
-                <th className="text-center py-3 px-2 font-display font-medium tracking-wide whitespace-nowrap">Family</th>
-                <th className="text-center py-3 px-2 font-display font-medium tracking-wide whitespace-nowrap">Longevity</th>
-                <th className="text-center py-3 px-2 font-display font-medium tracking-wide whitespace-nowrap">Impact</th>
-                <th className="text-center py-3 px-3 font-display font-medium tracking-wide whitespace-nowrap">Score</th>
-                <th className="text-left py-3 px-3 font-display font-medium tracking-wide whitespace-nowrap">Tier</th>
-                <th className="text-left py-3 px-3 font-display font-medium tracking-wide whitespace-nowrap">Location</th>
-                <th className="text-right py-3 px-4 font-display font-medium tracking-wide whitespace-nowrap">Actions</th>
+                <th className="text-left py-4 px-5 font-display font-medium tracking-wide whitespace-nowrap">Name</th>
+                <th className="text-left py-4 px-3 font-display font-medium tracking-wide whitespace-nowrap">RSVP Status</th>
+                <th className="text-left py-4 px-3 font-display font-medium tracking-wide whitespace-nowrap">Side</th>
+                <th className="text-left py-4 px-3 font-display font-medium tracking-wide whitespace-nowrap">Tier</th>
+                <th className="text-center py-4 px-3 font-display font-medium tracking-wide whitespace-nowrap">Score</th>
+                <th className="text-center py-4 px-3 font-display font-medium tracking-wide whitespace-nowrap">Plus One</th>
+                <th className="text-center py-4 px-3 font-display font-medium tracking-wide whitespace-nowrap">Table</th>
+                <th className="text-left py-4 px-3 font-display font-medium tracking-wide whitespace-nowrap">Dietary / Meal</th>
+                <th className="text-right py-4 px-5 font-display font-medium tracking-wide whitespace-nowrap">Actions</th>
               </tr>
             </thead>
 
@@ -263,24 +304,25 @@ export default function GuestsPage() {
                     idx % 2 === 1 ? "bg-[#FDFBF7]/50" : "bg-white"
                   }`}
                 >
-                  <td className="py-2 px-4 font-semibold text-[#3A3F44] whitespace-nowrap">
+                  <td className="py-3 px-5 font-semibold text-[#3A3F44] whitespace-nowrap">
                     {guest.first_name} {guest.last_name}
                   </td>
-                  <td className="py-2 px-3 whitespace-nowrap"><SidePill side={guest.side} /></td>
-                  <td className="py-2 px-3 text-[#3A3F44]/70 whitespace-nowrap">{guest.category}</td>
-                  <td className="py-2 px-2 text-center text-[#3A3F44]/70">{guest.relationship_closeness}</td>
-                  <td className="py-2 px-2 text-center text-[#3A3F44]/70">{guest.family_importance}</td>
-                  <td className="py-2 px-2 text-center text-[#3A3F44]/70">{guest.relationship_longevity}</td>
-                  <td className="py-2 px-2 text-center text-[#3A3F44]/70">{guest.life_impact}</td>
-                  <td className="py-2 px-3 text-center"><ScoreSeal score={guest.total_score} /></td>
-                  <td className="py-2 px-3 whitespace-nowrap"><TierPill tier={guest.priority_tier} /></td>
-                  <td className="py-2 px-3 text-[#3A3F44]/70 whitespace-nowrap">{guest.location}</td>
-                  <td className="py-2 px-4 text-right whitespace-nowrap space-x-3">
-                    <button onClick={() => handleOpenEdit(guest)} className="text-[#A8B39B] hover:text-[#3A3F44] transition font-medium">
-                      Edit
-                    </button>
-                    <button onClick={() => handleDelete(guest.id)} className="text-[#B5657A] hover:text-[#7A3B48] transition font-medium">
-                      Delete
+                  <td className="py-3 px-3 whitespace-nowrap"><RsvpPill status={guest.rsvp_status} /></td>
+                  <td className="py-3 px-3 whitespace-nowrap"><SidePill side={guest.side} /></td>
+                  <td className="py-3 px-3 whitespace-nowrap"><TierPill tier={guest.priority_tier} /></td>
+                  <td className="py-3 px-3 text-center"><ScoreSeal score={guest.total_score} /></td>
+                  <td className="py-3 px-3 text-center text-[#3A3F44]/70 whitespace-nowrap">
+                    {guest.plus_one ? (
+                      <span className="font-medium text-[#A8B39B]">{guest.plus_one_name || "Yes (Unnamed)"}</span>
+                    ) : "No"}
+                  </td>
+                  <td className="py-3 px-3 text-center font-medium text-[#3A3F44]">{guest.table_number || "-"}</td>
+                  <td className="py-3 px-3 text-[#3A3F44]/70 max-w-[150px] truncate">
+                    {guest.meal_choice || guest.dietary_requirements ? `${guest.meal_choice || 'Any'} ${guest.dietary_requirements ? `(${guest.dietary_requirements})` : ''}` : '-'}
+                  </td>
+                  <td className="py-3 px-5 text-right whitespace-nowrap space-x-3">
+                    <button onClick={() => handleOpenEdit(guest)} className="text-[#A8B39B] hover:text-[#3A3F44] transition font-medium bg-[#A8B39B]/10 px-3 py-1.5 rounded-md">
+                      Manage
                     </button>
                   </td>
                 </tr>
@@ -293,7 +335,6 @@ export default function GuestsPage() {
         <div className="xl:hidden space-y-5">
           {filteredGuests.map((guest) => (
             <div key={guest.id} className="relative bg-white rounded-2xl shadow-sm border border-[#E5D3B3]/60 p-5 overflow-hidden">
-              {/* Subtle top gradient featuring Sage, Gold, and Lavender */}
               <span className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-[#A8B39B] via-[#E5D3B3] to-[#C9B6E4]" />
 
               <div className="flex justify-between items-start">
@@ -302,41 +343,23 @@ export default function GuestsPage() {
                     {guest.first_name} {guest.last_name}
                   </h2>
                   <div className="flex items-center gap-2 mt-2">
-                    <SidePill side={guest.side} />
-                    <span className="text-[#E5D3B3]">•</span>
-                    <span className="text-[#3A3F44]/60 text-xs">{guest.category}</span>
+                    <RsvpPill status={guest.rsvp_status} />
+                    <TierPill tier={guest.priority_tier} />
                   </div>
                 </div>
-                <div className="flex flex-col items-end gap-3">
-                  <ScoreSeal score={guest.total_score} />
-                  <div className="flex gap-2">
-                    <button onClick={() => handleOpenEdit(guest)} className="text-xs text-[#A8B39B] hover:text-[#3A3F44] border border-[#A8B39B]/30 rounded-full px-3 py-1 bg-[#A8B39B]/10 transition">
-                      Edit
-                    </button>
-                    <button onClick={() => handleDelete(guest.id)} className="text-xs text-[#B5657A] hover:text-[#7A3B48] border border-[#B5657A]/30 rounded-full px-3 py-1 bg-[#B5657A]/10 transition">
-                      Delete
-                    </button>
-                  </div>
-                </div>
+                <button onClick={() => handleOpenEdit(guest)} className="text-xs text-[#A8B39B] hover:text-[#3A3F44] border border-[#A8B39B]/30 rounded-full px-4 py-1.5 bg-[#A8B39B]/10 transition font-medium">
+                  Manage
+                </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-y-4 gap-x-2 mt-6">
-                <Info title="Tier" value={<TierPill tier={guest.priority_tier} />} />
-                <Info title="Location" value={guest.location} />
-                <Info title="Closeness" value={guest.relationship_closeness} />
-                <Info title="Family" value={guest.family_importance} />
-                <Info title="Longevity" value={guest.relationship_longevity} />
-                <Info title="Impact" value={guest.life_impact} />
-                <Info title="Email" value={guest.email} />
-                <Info title="Phone" value={guest.phone} />
+              <div className="grid grid-cols-2 gap-y-4 gap-x-2 mt-6 p-4 bg-[#FDFBF7] rounded-xl border border-[#E5D3B3]/40">
+                <Info title="Side" value={<SidePill side={guest.side} />} />
+                <Info title="Table" value={guest.table_number ? `Table ${guest.table_number}` : '-'} />
+                <Info title="Plus One" value={guest.plus_one ? guest.plus_one_name || "Yes" : "No"} />
+                <Info title="Meal" value={guest.meal_choice} />
+                <Info title="Dietary" value={guest.dietary_requirements} />
+                <Info title="Score" value={<ScoreSeal score={guest.total_score} />} />
               </div>
-
-              {guest.notes && (
-                <div className="mt-5 pt-4 border-t border-[#E5D3B3]/40">
-                  <div className="text-[10px] uppercase tracking-wide text-[#A8B39B] font-medium">Notes</div>
-                  <div className="mt-1 text-sm text-[#3A3F44]/80">{guest.notes}</div>
-                </div>
-              )}
             </div>
           ))}
         </div>
@@ -344,58 +367,116 @@ export default function GuestsPage() {
 
       {/* Add / Edit Guest Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#3A3F44]/40 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#FDFBF7] border border-[#E5D3B3] rounded-2xl w-full max-w-3xl shadow-xl my-auto relative">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#3A3F44]/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="bg-[#FDFBF7] border border-[#E5D3B3] rounded-3xl w-full max-w-4xl shadow-2xl my-auto relative max-h-[90vh] overflow-y-auto overflow-x-hidden">
             
             <div className="p-6 md:p-8">
-              <h2 className="font-display text-2xl text-[#3A3F44] mb-6 border-b border-[#E5D3B3] pb-4">
-                {formData.id ? "Edit Guest Details" : "Add New Guest"}
-              </h2>
+              <div className="flex justify-between items-center mb-6 border-b border-[#E5D3B3] pb-4">
+                <h2 className="font-display text-3xl text-[#3A3F44]">
+                  {formData.id ? "Manage Guest" : "Add New Guest"}
+                </h2>
+                {formData.id && (
+                  <button type="button" onClick={() => handleDelete(formData.id)} className="text-xs text-[#B5657A] hover:text-[#7A3B48] border border-[#B5657A]/30 rounded-full px-3 py-1 bg-[#B5657A]/10 transition font-medium">
+                    Delete Guest
+                  </button>
+                )}
+              </div>
 
-              <form onSubmit={handleSave} className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <FormInput label="First Name" name="first_name" value={formData.first_name} onChange={handleInputChange} required />
-                  <FormInput label="Last Name" name="last_name" value={formData.last_name} onChange={handleInputChange} required />
-                  
-                  <div className="space-y-1">
-                    <label className="text-xs uppercase text-[#A8B39B] font-medium tracking-wider">Side</label>
-                    <select name="side" value={formData.side} onChange={handleInputChange} className="w-full bg-white border border-[#E5D3B3] rounded-lg p-2.5 text-[#3A3F44] focus:outline-none focus:border-[#A8B39B]">
-                      <option value="Bride">Bride</option>
-                      <option value="Groom">Groom</option>
-                      <option value="Both">Both</option>
-                    </select>
+              <form onSubmit={handleSave} className="space-y-8">
+                
+                {/* Section 1: Personal Details */}
+                <div>
+                  <h3 className="font-display text-xl text-[#A8B39B] mb-4 flex items-center gap-2">
+                    <span className="w-6 h-px bg-[#E5D3B3]"></span> Personal Details
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-white p-5 rounded-2xl border border-[#E5D3B3]/50 shadow-sm">
+                    <FormInput label="First Name" name="first_name" value={formData.first_name} onChange={handleInputChange} required />
+                    <FormInput label="Last Name" name="last_name" value={formData.last_name} onChange={handleInputChange} required />
+                    <div className="space-y-1">
+                      <label className="text-xs uppercase text-[#A8B39B] font-medium tracking-wider">Side</label>
+                      <select name="side" value={formData.side} onChange={handleInputChange} className="w-full bg-[#FDFBF7] border border-[#E5D3B3] rounded-lg p-2.5 text-[#3A3F44] focus:outline-none focus:border-[#A8B39B]">
+                        <option value="Bride">Bride</option>
+                        <option value="Groom">Groom</option>
+                        <option value="Both">Both</option>
+                      </select>
+                    </div>
+                    <FormInput label="Category" name="category" value={formData.category} onChange={handleInputChange} placeholder="e.g. Family, Friends" />
+                    <FormInput label="Phone" name="phone" value={formData.phone} onChange={handleInputChange} />
+                    <FormInput label="Email" name="email" type="email" value={formData.email} onChange={handleInputChange} />
                   </div>
-
-                  <FormInput label="Category" name="category" value={formData.category} onChange={handleInputChange} placeholder="e.g. Family, Friends, Work" />
                 </div>
 
-                <div className="bg-white border border-[#E5D3B3] p-5 rounded-xl">
-                  <h3 className="text-sm font-semibold text-[#3A3F44]/80 mb-4">Grading System (1 - 5)</h3>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {/* Section 2: RSVP & Logistics */}
+                <div>
+                  <h3 className="font-display text-xl text-[#C9B6E4] mb-4 flex items-center gap-2">
+                    <span className="w-6 h-px bg-[#E5D3B3]"></span> RSVP & Logistics
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white p-5 rounded-2xl border border-[#E5D3B3]/50 shadow-sm">
+                    <div className="space-y-1">
+                      <label className="text-xs uppercase text-[#A8B39B] font-medium tracking-wider">RSVP Status</label>
+                      <select name="rsvp_status" value={formData.rsvp_status} onChange={handleInputChange} className="w-full bg-[#FDFBF7] border border-[#E5D3B3] rounded-lg p-2.5 text-[#3A3F44] focus:outline-none focus:border-[#A8B39B]">
+                        <option value="Pending">Pending</option>
+                        <option value="Attending">Attending</option>
+                        <option value="Declined">Declined</option>
+                      </select>
+                    </div>
+                    
+                    <FormInput label="Invitation Date" name="invitation_date" type="date" value={formData.invitation_date || ""} onChange={handleInputChange} />
+                    
+                    <div className="flex items-center gap-3 bg-[#FDFBF7] border border-[#E5D3B3] p-3 rounded-lg">
+                      <input type="checkbox" id="invitation_sent" name="invitation_sent" checked={formData.invitation_sent} onChange={handleInputChange} className="w-5 h-5 accent-[#A8B39B]" />
+                      <label htmlFor="invitation_sent" className="text-sm font-medium text-[#3A3F44]">Invitation Sent</label>
+                    </div>
+                    
+                    <div className="flex items-center gap-3 bg-[#FDFBF7] border border-[#E5D3B3] p-3 rounded-lg">
+                      <input type="checkbox" id="plus_one" name="plus_one" checked={formData.plus_one} onChange={handleInputChange} className="w-5 h-5 accent-[#A8B39B]" />
+                      <label htmlFor="plus_one" className="text-sm font-medium text-[#3A3F44]">Has Plus One</label>
+                    </div>
+
+                    {formData.plus_one && (
+                      <div className="md:col-span-2">
+                         <FormInput label="Plus One Name" name="plus_one_name" value={formData.plus_one_name || ""} onChange={handleInputChange} placeholder="Leave blank if unknown" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Section 3: Day-Of Details */}
+                <div>
+                  <h3 className="font-display text-xl text-[#E5D3B3] mb-4 flex items-center gap-2">
+                    <span className="w-6 h-px bg-[#E5D3B3]"></span> Day-Of Details
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 bg-white p-5 rounded-2xl border border-[#E5D3B3]/50 shadow-sm">
+                    <div className="lg:col-span-2"><FormInput label="Meal Choice" name="meal_choice" value={formData.meal_choice || ""} onChange={handleInputChange} placeholder="e.g. Chicken, Beef, Vegan" /></div>
+                    <div className="lg:col-span-2"><FormInput label="Dietary Requirements" name="dietary_requirements" value={formData.dietary_requirements || ""} onChange={handleInputChange} placeholder="e.g. Nut allergy, Gluten-free" /></div>
+                    <div className="lg:col-span-2"><FormInput label="Table Number" name="table_number" value={formData.table_number || ""} onChange={handleInputChange} /></div>
+                    <div className="lg:col-span-2"><FormInput label="Seat Number" name="seat_number" value={formData.seat_number || ""} onChange={handleInputChange} /></div>
+                    <div className="col-span-1 md:col-span-2 lg:col-span-4 space-y-1">
+                      <label className="text-xs uppercase text-[#A8B39B] font-medium tracking-wider">Notes</label>
+                      <textarea name="notes" value={formData.notes || ""} onChange={handleInputChange} rows={2} className="w-full bg-[#FDFBF7] border border-[#E5D3B3] rounded-lg p-2.5 text-[#3A3F44] focus:outline-none focus:border-[#A8B39B] resize-none"></textarea>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 4: Guest Grading */}
+                <div>
+                  <h3 className="font-display text-xl text-[#3A3F44]/60 mb-4 flex items-center gap-2">
+                    <span className="w-6 h-px bg-[#E5D3B3]"></span> Initial Guest Grading <span className="text-xs font-sans text-[#3A3F44]/40 font-normal">(Auto-calculates Tier)</span>
+                  </h3>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-[#FDFBF7] p-5 rounded-2xl border border-[#E5D3B3]/50 shadow-inner">
                     <FormInput label="Closeness" name="relationship_closeness" type="number" min="1" max="5" value={formData.relationship_closeness} onChange={handleInputChange} />
                     <FormInput label="Family" name="family_importance" type="number" min="1" max="5" value={formData.family_importance} onChange={handleInputChange} />
                     <FormInput label="Longevity" name="relationship_longevity" type="number" min="1" max="5" value={formData.relationship_longevity} onChange={handleInputChange} />
                     <FormInput label="Impact" name="life_impact" type="number" min="1" max="5" value={formData.life_impact} onChange={handleInputChange} />
                   </div>
-                  <p className="text-[10px] text-[#3A3F44]/50 mt-4">* Score and Tier are calculated automatically upon saving.</p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <FormInput label="Location" name="location" value={formData.location} onChange={handleInputChange} />
-                  <FormInput label="Phone" name="phone" value={formData.phone} onChange={handleInputChange} />
-                  <FormInput label="Email" name="email" type="email" value={formData.email} onChange={handleInputChange} />
-                  
-                  <div className="space-y-1 md:col-span-2">
-                    <label className="text-xs uppercase text-[#A8B39B] font-medium tracking-wider">Notes</label>
-                    <textarea name="notes" value={formData.notes} onChange={handleInputChange} rows={3} className="w-full bg-white border border-[#E5D3B3] rounded-lg p-2.5 text-[#3A3F44] focus:outline-none focus:border-[#A8B39B] resize-none"></textarea>
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-3 pt-4 border-t border-[#E5D3B3]">
-                  <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 rounded-full text-[#3A3F44]/70 hover:bg-[#3A3F44]/5 font-medium transition">
+                {/* Submit */}
+                <div className="flex justify-end gap-3 pt-6 border-t border-[#E5D3B3] sticky bottom-0 bg-[#FDFBF7] pb-4">
+                  <button type="button" onClick={() => setIsModalOpen(false)} className="px-6 py-3 rounded-full text-[#3A3F44] hover:bg-[#E5D3B3]/30 font-medium transition">
                     Cancel
                   </button>
-                  <button type="submit" disabled={isSaving} className="bg-[#3A3F44] hover:bg-[#2A2E33] text-[#FDFBF7] px-8 py-2.5 rounded-full font-semibold transition disabled:opacity-50 shadow-sm border border-[#E5D3B3]">
+                  <button type="submit" disabled={isSaving} className="bg-[#3A3F44] hover:bg-[#2A2E33] text-[#FDFBF7] px-10 py-3 rounded-full font-semibold transition disabled:opacity-50 shadow-md border border-[#E5D3B3]">
                     {isSaving ? "Saving..." : "Save Guest"}
                   </button>
                 </div>
@@ -408,16 +489,15 @@ export default function GuestsPage() {
   );
 }
 
-// Reusable Input Component for the form
 function FormInput({ label, name, type = "text", value, onChange, required = false, min, max, placeholder }: any) {
   return (
     <div className="space-y-1">
       <label className="text-xs uppercase text-[#A8B39B] font-medium tracking-wider">
-        {label} {required && <span className="text-red-400">*</span>}
+        {label} {required && <span className="text-[#B5657A]">*</span>}
       </label>
       <input
         type={type} name={name} value={value} onChange={onChange} required={required} min={min} max={max} placeholder={placeholder}
-        className="w-full bg-white border border-[#E5D3B3] rounded-lg p-2.5 text-[#3A3F44] focus:outline-none focus:border-[#A8B39B] transition"
+        className="w-full bg-[#FDFBF7] border border-[#E5D3B3] rounded-lg p-2.5 text-[#3A3F44] focus:outline-none focus:border-[#A8B39B] transition"
       />
     </div>
   );
@@ -436,7 +516,7 @@ function Info({ title, value }: { title: string; value: any }) {
 
 function ScoreSeal({ score }: { score: any }) {
   return (
-    <div className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-white border border-[#E5D3B3]">
+    <div className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-white border border-[#E5D3B3] shadow-sm">
       <span className="font-display font-semibold text-[#3A3F44] text-[11px]">{score ?? "-"}</span>
     </div>
   );
@@ -448,16 +528,34 @@ function TierPill({ tier }: { tier: string }) {
   
   let classes = "bg-white text-[#3A3F44]/60 border-[#E5D3B3]"; 
   if (t.includes("tier 1") || t.includes("vip")) {
-    classes = "bg-[#E5D3B3] text-[#3A3F44] border-transparent"; // Gold pop
+    classes = "bg-[#E5D3B3] text-[#3A3F44] border-transparent"; 
   } else if (t.includes("tier 2")) {
-    classes = "bg-[#A8B39B]/30 text-[#3A3F44] border-[#A8B39B]/50"; // Sage hint
+    classes = "bg-[#A8B39B]/30 text-[#3A3F44] border-[#A8B39B]/50"; 
   } else if (t.includes("tier 3")) {
-    classes = "bg-[#C9B6E4]/30 text-[#3A3F44] border-[#C9B6E4]/50"; // Lavender hint
+    classes = "bg-[#C9B6E4]/30 text-[#3A3F44] border-[#C9B6E4]/50"; 
   }
 
   return (
     <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border ${classes}`}>
       {tier}
+    </span>
+  );
+}
+
+function RsvpPill({ status }: { status: string }) {
+  if (!status) status = "Pending";
+  const s = status.toLowerCase();
+  
+  let classes = "bg-white text-[#3A3F44]/60 border-[#E5D3B3]"; 
+  if (s === "attending") {
+    classes = "bg-[#A8B39B]/20 text-[#3A3F44] border-[#A8B39B]/40"; 
+  } else if (s === "declined") {
+    classes = "bg-[#3A3F44]/10 text-[#3A3F44]/70 border-[#3A3F44]/20"; 
+  }
+
+  return (
+    <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${classes}`}>
+      {status}
     </span>
   );
 }
@@ -479,15 +577,11 @@ function SidePill({ side }: { side: string }) {
   );
 }
 
-// Custom botanical divider using the full wedding palette
 function Laurel() {
   return (
     <svg width="40" height="24" viewBox="0 0 40 24" fill="none" className="shrink-0">
-      {/* Center stem: Champagne Gold */}
       <path d="M20 2v20" stroke="#E5D3B3" strokeWidth="1.2" />
-      {/* Left leaves: Sage Green */}
       <path d="M20 4c-3 1-6 3-6 6M20 8c-3 1-5 3-5 5M20 12c-2.5 1-4 2.5-4 4.5" stroke="#A8B39B" strokeWidth="1.2" strokeLinecap="round" />
-      {/* Right leaves: Soft Lavender */}
       <path d="M20 4c3 1 6 3 6 6M20 8c3 1 5 3 5 5M20 12c2.5 1 4 2.5 4 4.5" stroke="#C9B6E4" strokeWidth="1.2" strokeLinecap="round" />
     </svg>
   );
